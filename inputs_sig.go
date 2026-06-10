@@ -51,6 +51,8 @@ var credentialsV1JsonLDBytes []byte
 
 var errCredentialsRevoked = errors.New("credential is revoked")
 
+var topLevelScalarDisclosureFields = []string{"expirationDate", "issuanceDate"}
+
 func stringByPath(obj jsonObj, path string) (string, error) {
 	v, err := getByPath(obj, path)
 	if err != nil {
@@ -643,17 +645,6 @@ func AtomicQueryMtpV2InputsFromJson(ctx context.Context, cfg EnvConfig,
 type objEntry struct {
 	key   string
 	value any
-}
-
-func mkVPObj(tp string, kvs ...objEntry) (jsonObj, error) {
-	out := jsonObj{"type": tp}
-	for _, kv := range kvs {
-		err := insertKV(out, kv)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // mkVPCredentialStatus seeds a verifiable presentation credentialStatus object
@@ -1557,7 +1548,6 @@ func queriesFromObjNonMerklized(ctx context.Context,
 	})
 
 	var queries = make([]*circuits.Query, circuits.LinkedMultiQueryLength)
-	var queryIndex = 0
 	credSubjObj, err := objByBath(requestObj, "query.credentialSubject")
 	if errors.As(err, &errPathNotFound{}) {
 
@@ -1591,9 +1581,8 @@ func queriesFromObjNonMerklized(ctx context.Context,
 		return nil, nil, err
 	}
 
-	var vpEntries []objEntry
-	fields := sortedKeys(credSubjObj)
-	for _, field := range fields {
+	acc := &sdAccumulator{mz: mz, circuitID: circuitID, queries: queries}
+	for _, field := range sortedKeys(credSubjObj) {
 		var slotIndex int
 		slotIndex, err = pr.GetFieldSlotIndex(field, contextType, schema)
 		if err != nil {
@@ -1622,10 +1611,6 @@ func queriesFromObjNonMerklized(ctx context.Context,
 
 		if len(ops) == 0 {
 			// handle selective disclosure
-
-			if queryIndex >= circuits.LinkedMultiQueryLength {
-				return nil, nil, errors.New("too many queries")
-			}
 
 			query := circuits.Query{SlotIndex: slotIndex}
 
@@ -1669,24 +1654,17 @@ func queriesFromObjNonMerklized(ctx context.Context,
 				return nil, nil, errSDOperatorNotSupported{sdOp}
 			}
 
-			queries[queryIndex] = &query
-			queryIndex++
-
-			var vpEntry objEntry
-			vpEntry, err = mkVPEntry("credentialSubject."+field, mz, path)
-			if err != nil {
+			if err = acc.addQuery(&query); err != nil {
 				return nil, nil, err
 			}
-			vpEntries = append(vpEntries, vpEntry)
+			if err = acc.addVPEntry("credentialSubject."+field,
+				path); err != nil {
+				return nil, nil, err
+			}
 
 		} else {
-			sortedOps := sortedKeys(ops)
-			for _, op := range sortedOps {
+			for _, op := range sortedKeys(ops) {
 				val := ops[op]
-
-				if queryIndex >= circuits.LinkedMultiQueryLength {
-					return nil, nil, errors.New("too many queries")
-				}
 
 				query := circuits.Query{SlotIndex: slotIndex}
 				query.Operator, query.Values, err = unpackOperatorWithArgs(op,
@@ -1694,18 +1672,18 @@ func queriesFromObjNonMerklized(ctx context.Context,
 				if err != nil {
 					return nil, nil, err
 				}
-
-				queries[queryIndex] = &query
-				queryIndex++
+				if err = acc.addQuery(&query); err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 
 	}
 
 	var verifiablePresentation jsonObj
-	if len(vpEntries) > 0 {
+	if len(acc.vpEntries) > 0 {
 		verifiablePresentation, err = fmtVerifiablePresentation(w3cCred,
-			contextURL, contextType, vpEntries...)
+			contextURL, contextType, acc.vpEntries...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1864,104 +1842,123 @@ func assertEmptyDisclosure(key string, val any) error {
 	return nil
 }
 
-// addTopFieldDisclosure resolves a top-level credential field by its document
-// path, appends a selective-disclosure query and the matching VP entry.
-func addTopFieldDisclosure(ctx context.Context, mz *merklize.Merklizer,
-	circuitID circuits.CircuitID, docPath string, queries []*circuits.Query,
-	queryIndex int, vpEntries []objEntry) (int, []objEntry, error) {
-
-	if queryIndex >= circuits.LinkedMultiQueryLength {
-		return queryIndex, vpEntries, errors.New("too many queries")
-	}
-
-	path, err := mz.ResolveDocPath(docPath)
-	if err != nil {
-		return queryIndex, vpEntries, fmt.Errorf(
-			"unable to resolve path for field '%v': %w", docPath, err)
-	}
-
-	valueProof, err := mkValueProof(ctx, mz, path)
-	if err != nil {
-		return queryIndex, vpEntries, err
-	}
-	if !valueProof.MTP.Existence {
-		return queryIndex, vpEntries, fmt.Errorf(
-			"value not found in verifiable credential for field '%v'", docPath)
-	}
-
-	query, err := mkSDQuery(circuitID, valueProof)
-	if err != nil {
-		return queryIndex, vpEntries, err
-	}
-	queries[queryIndex] = &query
-	queryIndex++
-
-	vpEntry, err := mkVPEntry(docPath, mz, path)
-	if err != nil {
-		return queryIndex, vpEntries, err
-	}
-	vpEntries = append(vpEntries, vpEntry)
-
-	return queryIndex, vpEntries, nil
+// sdAccumulator collects selective-disclosure queries together with the
+// matching verifiable-presentation entries, tracking the next free query slot.
+// It is shared by the merklized and non-merklized query builders so the
+// bookkeeping lives in one place.
+type sdAccumulator struct {
+	mz         *merklize.Merklizer
+	circuitID  circuits.CircuitID
+	queries    []*circuits.Query
+	queryIndex int
+	vpEntries  []objEntry
 }
 
-// topFieldsDisclosure handles selective disclosure of the top-level credential
-// fields credentialStatus.*, expirationDate and issuanceDate.
-func topFieldsDisclosure(ctx context.Context, requestObj jsonObj,
-	mz *merklize.Merklizer, circuitID circuits.CircuitID,
-	queries []*circuits.Query, queryIndex int,
-	vpEntries []objEntry) (int, []objEntry, error) {
+// addQuery stores a pre-built query in the next free slot.
+func (a *sdAccumulator) addQuery(query *circuits.Query) error {
+	if a.queryIndex >= circuits.LinkedMultiQueryLength {
+		return errors.New("too many queries")
+	}
+	a.queries[a.queryIndex] = query
+	a.queryIndex++
+	return nil
+}
 
-	var err error
+// addVPEntry records the raw disclosed value at path under key.
+func (a *sdAccumulator) addVPEntry(key string, path merklize.Path) error {
+	vpEntry, err := mkVPEntry(key, a.mz, path)
+	if err != nil {
+		return err
+	}
+	a.vpEntries = append(a.vpEntries, vpEntry)
+	return nil
+}
+
+// disclose builds a selective-disclosure query for the value at path (which
+// must exist in the credential) and records it under key.
+func (a *sdAccumulator) disclose(ctx context.Context, key string,
+	path merklize.Path) error {
+
+	valueProof, err := mkValueProof(ctx, a.mz, path)
+	if err != nil {
+		return err
+	}
+	if !valueProof.MTP.Existence {
+		return fmt.Errorf(
+			"value not found in verifiable credential for field '%v'", key)
+	}
+
+	query, err := mkSDQuery(a.circuitID, valueProof)
+	if err != nil {
+		return err
+	}
+	if err = a.addQuery(&query); err != nil {
+		return err
+	}
+	return a.addVPEntry(key, path)
+}
+
+// discloseTopField resolves a top-level credential field by its document path
+// and discloses it.
+func (a *sdAccumulator) discloseTopField(ctx context.Context,
+	docPath string) error {
+
+	path, err := a.mz.ResolveDocPath(docPath)
+	if err != nil {
+		return fmt.Errorf(
+			"unable to resolve path for field '%v': %w", docPath, err)
+	}
+	return a.disclose(ctx, docPath, path)
+}
+
+// topFields handles selective disclosure of the top-level credential fields
+// credentialStatus.*, expirationDate and issuanceDate.
+func (a *sdAccumulator) topFields(ctx context.Context,
+	requestObj jsonObj) error {
 
 	// credentialStatus.<field>: {}
 	csObj, err := objByBath(requestObj, "query.credentialStatus")
 	if err != nil && !errors.As(err, &errPathNotFound{}) {
-		return queryIndex, vpEntries, fmt.Errorf(
+		return fmt.Errorf(
 			"unable to extract credentialStatus from query: %w", err)
 	}
 	if err == nil {
 		for _, field := range sortedKeys(csObj) {
 			key := "credentialStatus." + field
 			if err = assertEmptyDisclosure(key, csObj[field]); err != nil {
-				return queryIndex, vpEntries, err
+				return err
 			}
-			queryIndex, vpEntries, err = addTopFieldDisclosure(ctx, mz, circuitID,
-				key, queries, queryIndex, vpEntries)
-			if err != nil {
-				return queryIndex, vpEntries, err
+			if err = a.discloseTopField(ctx, key); err != nil {
+				return err
 			}
 		}
 	}
 
 	// expirationDate: {} and issuanceDate: {}
-	for _, field := range []string{"expirationDate", "issuanceDate"} {
+	for _, field := range topLevelScalarDisclosureFields {
 		val, gErr := getByPath(requestObj, "query."+field)
 		if errors.As(gErr, &errPathNotFound{}) {
 			continue
 		}
 		if gErr != nil {
-			return queryIndex, vpEntries, gErr
+			return gErr
 		}
 		if err = assertEmptyDisclosure(field, val); err != nil {
-			return queryIndex, vpEntries, err
+			return err
 		}
-		queryIndex, vpEntries, err = addTopFieldDisclosure(ctx, mz, circuitID,
-			field, queries, queryIndex, vpEntries)
-		if err != nil {
-			return queryIndex, vpEntries, err
+		if err = a.discloseTopField(ctx, field); err != nil {
+			return err
 		}
 	}
 
-	return queryIndex, vpEntries, nil
+	return nil
 }
 
 // rejectTopFieldDisclosure returns an error if the request asks to disclose a
 // top-level field that is only supported for merklized credentials.
 func rejectTopFieldDisclosure(requestObj jsonObj) error {
-	for _, field := range []string{
-		"credentialStatus", "expirationDate", "issuanceDate"} {
-
+	fields := append([]string{"credentialStatus"}, topLevelScalarDisclosureFields...)
+	for _, field := range fields {
 		_, err := getByPath(requestObj, "query."+field)
 		if errors.As(err, &errPathNotFound{}) {
 			continue
@@ -2008,8 +2005,7 @@ func queriesFromObjMerklized(ctx context.Context,
 	}
 
 	var queries = make([]*circuits.Query, circuits.LinkedMultiQueryLength)
-	var queryIndex = 0
-	var vpEntries []objEntry
+	acc := &sdAccumulator{mz: mz, circuitID: circuitID, queries: queries}
 
 	// credentialSubject queries (predicates and selective disclosure)
 	var credSubjObj jsonObj
@@ -2036,64 +2032,44 @@ func queriesFromObjMerklized(ctx context.Context,
 				return nil, nil, err
 			}
 
+			if len(ops) == 0 {
+				// selective disclosure
+				if err = acc.disclose(ctx, "credentialSubject."+field,
+					path); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
+
+			// predicate operators
 			var valueProof *circuits.ValueProof
 			valueProof, err = mkValueProof(ctx, mz, path)
 			if err != nil {
 				return nil, nil, err
 			}
 
-			if len(ops) == 0 {
+			for _, op := range sortedKeys(ops) {
+				val := ops[op]
 
-				// Handle selective disclosure
-
-				if queryIndex >= circuits.LinkedMultiQueryLength {
-					return nil, nil, errors.New("too many queries")
+				var fieldDatatype string
+				if valueProof.MTP.Existence {
+					fieldDatatype, err = mz.JSONLDType(path)
+				} else {
+					fieldDatatype, err = datatypeFromContext(contextURL,
+						contextType, field, documentLoader, mz.Hasher())
 				}
-
-				var query circuits.Query
-				query, err = mkSDQuery(circuitID, valueProof)
 				if err != nil {
 					return nil, nil, err
 				}
-				queries[queryIndex] = &query
-				queryIndex++
 
-				var vpEntry objEntry
-				vpEntry, err = mkVPEntry("credentialSubject."+field, mz, path)
+				query := circuits.Query{ValueProof: valueProof}
+				query.Operator, query.Values, err = unpackOperatorWithArgs(op,
+					val, fieldDatatype, mz.Hasher())
 				if err != nil {
 					return nil, nil, err
 				}
-				vpEntries = append(vpEntries, vpEntry)
-
-			} else {
-
-				sortedOps := sortedKeys(ops)
-				for _, op := range sortedOps {
-					val := ops[op]
-
-					var fieldDatatype string
-					if valueProof.MTP.Existence {
-						fieldDatatype, err = mz.JSONLDType(path)
-					} else {
-						fieldDatatype, err = datatypeFromContext(contextURL,
-							contextType, field, documentLoader, mz.Hasher())
-					}
-					if err != nil {
-						return nil, nil, err
-					}
-
-					var query = circuits.Query{ValueProof: valueProof}
-					query.Operator, query.Values, err = unpackOperatorWithArgs(op,
-						val, fieldDatatype, mz.Hasher())
-					if err != nil {
-						return nil, nil, err
-					}
-
-					if queryIndex >= circuits.LinkedMultiQueryLength {
-						return nil, nil, errors.New("too many queries")
-					}
-					queries[queryIndex] = &query
-					queryIndex++
+				if err = acc.addQuery(&query); err != nil {
+					return nil, nil, err
 				}
 			}
 		}
@@ -2101,13 +2077,11 @@ func queriesFromObjMerklized(ctx context.Context,
 
 	// selective disclosure of top-level fields:
 	// credentialStatus.*, expirationDate, issuanceDate
-	queryIndex, vpEntries, err = topFieldsDisclosure(ctx, requestObj, mz,
-		circuitID, queries, queryIndex, vpEntries)
-	if err != nil {
+	if err = acc.topFields(ctx, requestObj); err != nil {
 		return nil, nil, err
 	}
 
-	if queryIndex == 0 {
+	if acc.queryIndex == 0 {
 		// nothing was queried: emit a single default query
 		queries[0] = new(circuits.Query)
 
@@ -2134,9 +2108,9 @@ func queriesFromObjMerklized(ctx context.Context,
 	}
 
 	var verifiablePresentation jsonObj
-	if len(vpEntries) > 0 {
+	if len(acc.vpEntries) > 0 {
 		verifiablePresentation, err = fmtVerifiablePresentation(w3cCred,
-			contextURL, contextType, vpEntries...)
+			contextURL, contextType, acc.vpEntries...)
 		if err != nil {
 			return nil, nil, err
 		}

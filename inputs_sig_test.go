@@ -1524,7 +1524,7 @@ func TestDescribeID(t *testing.T) {
 	require.EqualError(t, err, "id and idAsInt are different")
 }
 
-func TestMkVPObj(t *testing.T) {
+func TestInsertKV(t *testing.T) {
 	const tp = "tp"
 
 	testCases := []struct {
@@ -1577,7 +1577,13 @@ func TestMkVPObj(t *testing.T) {
 
 	for i, tc := range testCases {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
-			out, err := mkVPObj(tp, tc.in...)
+			out := jsonObj{"type": tp}
+			var err error
+			for _, kv := range tc.in {
+				if err = insertKV(out, kv); err != nil {
+					break
+				}
+			}
 			if tc.wantErr != "" {
 				require.EqualError(t, err, tc.wantErr)
 				return
