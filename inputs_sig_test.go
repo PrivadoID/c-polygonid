@@ -755,6 +755,65 @@ func TestPrepareInputs(t *testing.T) {
 			EnvConfig{}, "", "")
 	})
 
+	t.Run("LinkedMultiQueryInputsFromJson - Sig - Selective Disclosure with meta field", func(t *testing.T) {
+		ipfsURL := os.Getenv("IPFS_URL")
+		if ipfsURL == "" {
+			t.Fatal("IPFS_URL is not set")
+		}
+
+		defer preserveIPFSHttpCli()()
+
+		cid := uploadIPFSFile(t, ipfsURL, "testdata/ipfs_QmZbsTnRwtCmbdg3r9o7Txid37LmvPcvmzVi1Abvqu1WKL.json")
+		require.Equal(t, "QmZbsTnRwtCmbdg3r9o7Txid37LmvPcvmzVi1Abvqu1WKL", cid)
+
+		defer httpmock.MockHTTPClient(t, map[string]string{
+			`http://localhost:8545%%%{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"from":"0x0000000000000000000000000000000000000000","input":"0xb4bdea55000e4309ebc549d974a1c8de06d5146790a53c667ed3a49f82079597ab781301","to":"0x1a4cc30f2aa0377b0c3bc9848766d90cb4404124"},"latest"]}`: "testdata/httpresp_eth_resp4.json",
+			"https://schema.iden3.io/core/jsonld/iden3proofs.jsonld":                                                 "testdata/httpresp_iden3proofs.jsonld",
+			"https://rhs-staging.polygonid.me/node/22963e52a4c04ef499f1d2930867ebdb5596a73dbcd77477b5519a299ff7b815": "testdata/httpresp_rhs_22963e52a4c04ef499f1d2930867ebdb5596a73dbcd77477b5519a299ff7b815.json",
+			"https://rhs-staging.polygonid.me/node/b2c723870c6b85698de19c06166d1159fb5082018430b15b1c00de9f38a34809": "testdata/httpresp_rhs_b2c723870c6b85698de19c06166d1159fb5082018430b15b1c00de9f38a34809.json",
+		})()
+
+		wantVerifiablePresentation := map[string]any{
+			"@context": []any{"https://www.w3.org/2018/credentials/v1"},
+			"type":     "VerifiablePresentation",
+			"verifiableCredential": map[string]any{
+				"@context": []any{
+					"https://www.w3.org/2018/credentials/v1",
+					"ipfs://QmZbsTnRwtCmbdg3r9o7Txid37LmvPcvmzVi1Abvqu1WKL",
+				},
+				"type":           []any{"VerifiableCredential", "BasicPerson"},
+				"issuanceDate":   "2026-06-09T17:14:29.328Z",
+				"expirationDate": "2058-07-10T11:33:20Z",
+				"credentialSubject": map[string]any{
+					"type": "BasicPerson",
+					"placeOfBirth": map[string]any{
+						"countryCode": "UA-ua",
+					},
+				},
+				"credentialStatus": map[string]any{
+					"id":              "https://rhs-staging.polygonid.me/node?state=ed17a07e8b78ab979507829fa4d37e663ca5906714d506dec8a174d949c5eb09",
+					"type":            "Iden3ReverseSparseMerkleTreeProof",
+					"revocationNonce": float64(2837597946),
+				},
+			},
+		}
+
+		cfg := EnvConfig{
+			IPFSNodeURL: ipfsURL,
+			ChainConfigs: map[core.ChainID]ChainConfig{
+				80002: {
+					RPCUrl:            "http://localhost:8545",
+					StateContractAddr: common.HexToAddress("0x1a4cC30f2aA0377b0c3bc9848766D90cb4404124"),
+				},
+			},
+		}
+
+		doTest(t, "atomic_query_v3_sig_selective_disclosure_with_meta_fields_inputs.json",
+			"atomic_query_v3_sig_selective_disclosure_with_meta_fields_outputs.json",
+			LinkedMultiQueryInputsFromJson, wantVerifiablePresentation,
+			cfg, "", "")
+	})
+
 	t.Run("AtomicQueryV3OnChainInputsFromJson - Transaction Data", func(t *testing.T) {
 		defer httpmock.MockHTTPClient(t, map[string]string{
 			"http://localhost:8001/api/v1/identities/did%3Apolygonid%3Apolygon%3Amumbai%3A2qDnyCaxj4zdYmj6LbegYMjWSnkbKAyqtq31YeuyZV/claims/revocation/status/3972757": "testdata/httpresp_rev_status_3972757.json",

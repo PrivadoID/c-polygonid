@@ -1,0 +1,90 @@
+{
+    "id": "x1QQ78ktjAmia48pyEZENyurZhpRSdPMWmtv1zbsi",
+    "claimSubjectProfileNonce": "0",
+    "linkNonce": "559585013",
+    "verifiableCredentials": {
+        "id": "urn:e551891e-504f-41c4-83c3-e32f1b375c35",
+        "@context": [
+            "https://www.w3.org/2018/credentials/v1",
+            "https://schema.iden3.io/core/jsonld/iden3proofs.jsonld",
+            "ipfs://QmZbsTnRwtCmbdg3r9o7Txid37LmvPcvmzVi1Abvqu1WKL"
+        ],
+        "type": [
+            "VerifiableCredential",
+            "BasicPerson"
+        ],
+        "expirationDate": "2058-07-10T11:33:20.000Z",
+        "issuanceDate": "2026-06-09T17:14:29.328Z",
+        "credentialSubject": {
+            "id": "did:iden3:polygon:amoy:xDLAgEFPZFhRbTyp8Xe3ob7Lm52Qk5XULGQgu7yBS",
+            "fullName": "John Doe",
+            "firstName": "John",
+            "familyName": "Doe",
+            "dateOfBirth": 838531598,
+            "governmentIdentifier": "RRRRR",
+            "governmentIdentifierType": "passport",
+            "placeOfBirth": {
+                "countryCode": "UA-ua"
+            },
+            "type": "BasicPerson"
+        },
+        "credentialStatus": {
+            "id": "https://rhs-staging.polygonid.me/node?state=ed17a07e8b78ab979507829fa4d37e663ca5906714d506dec8a174d949c5eb09",
+            "type": "Iden3ReverseSparseMerkleTreeProof",
+            "revocationNonce": 2837597946
+        },
+        "issuer": "did:iden3:polygon:amoy:xCRp75DgAdS63W65fmXHz6p9DwdonuRU9e46DifhX",
+        "credentialSchema": {
+            "id": "ipfs://QmTojMfyzxehCJVw7aUrdWuxdF68R7oLYooGHCUr9wwsef",
+            "type": "JsonSchema2023"
+        },
+        "proof": [
+            {
+                "issuerData": {
+                    "id": "did:iden3:polygon:amoy:xCRp75DgAdS63W65fmXHz6p9DwdonuRU9e46DifhX",
+                    "state": {
+                        "rootOfRoots": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "revocationTreeRoot": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "claimsTreeRoot": "6091193ec58a6c020183c2d889a92c32410f31812595f228d67a2bf37e04a729",
+                        "value": "ed17a07e8b78ab979507829fa4d37e663ca5906714d506dec8a174d949c5eb09"
+                    },
+                    "mtp": {
+                        "existence": true,
+                        "siblings": []
+                    },
+                    "authCoreClaim": "cca3371a6cb1b715004407e325bd993c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bd045c3101b2a0bcd60106ff21a680d86af3dbbdec406764f93ab82849410e1c27eb6114eeff7eb030b34d1db28b46d61cb6d7efbec190a0b1c1664664ced80f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                    "credentialStatus": {
+                        "id": "https://rhs-staging.polygonid.me/node?state=ed17a07e8b78ab979507829fa4d37e663ca5906714d506dec8a174d949c5eb09",
+                        "type": "Iden3ReverseSparseMerkleTreeProof",
+                        "revocationNonce": 0
+                    }
+                },
+                "type": "BJJSignature2021",
+                "coreClaim": "7ed2bce3d6fab6efe706a7e76a0881dd2a00000000000000000000000000000001138c8ddaf071794a4cc9c9c43d596dcc8a1d9829f6946e14d90d166c780d00ec8f7ddaa4cd48bddfb308cc3f0bca5b220e29e197f410a481ac894bef7759150000000000000000000000000000000000000000000000000000000000000000fa4e22a90000000080d481a60000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+                "signature": "5a9a14c1dbd446b1cd9b17dadba1d95681d819e2217163a6f90507e0819a100122fd96e5caea78a12813f4c8442e041e8b4e70a09552e7ad6931b727960f5501"
+            }
+        ]
+    },
+    "request": {
+        "id": 1,
+        "circuitId": "linkedMultiQuery10-beta.1",
+        "optional": false,
+        "query": {
+            "groupId": 1,
+            "proofType": "BJJSignature2021",
+            "allowedIssuers": [
+                "*"
+            ],
+            "type": "BasicPerson",
+            "context": "ipfs://QmZbsTnRwtCmbdg3r9o7Txid37LmvPcvmzVi1Abvqu1WKL",
+            "credentialStatus": {
+                "revocationNonce": {}
+            },
+            "expirationDate": {},
+            "issuanceDate": {},
+            "credentialSubject": {
+                "placeOfBirth.countryCode": {}
+            }
+        }
+    }
+}
