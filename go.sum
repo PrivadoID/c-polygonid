@@ -141,8 +141,8 @@ github.com/iden3/contracts-abi/onchain-non-merklized-issuer-base/v0/go/abi v0.0.
 github.com/iden3/contracts-abi/onchain-non-merklized-issuer-base/v0/go/abi v0.0.0-20250731122317-bfb79ac13225/go.mod h1:vMgeBNntJeIDZrIDY0d6sZQU+JigUo4h+m95qeU03ew=
 github.com/iden3/contracts-abi/state/go/abi v1.1.0 h1:5JC3Q5UU3Ir7H+0vgSvvR79EPoUnQUhdgF5zPRBaZhE=
 github.com/iden3/contracts-abi/state/go/abi v1.1.0/go.mod h1:TxgIrXCvxms3sbOdsy8kTvffUCIpEEifNy0fSXdkU4w=
-github.com/iden3/driver-did-iden3 v0.0.18 h1:PU6BlHpKv7BpXehAUasqxUDurbhSj5xaRc2L3FcHdns=
-github.com/iden3/driver-did-iden3 v0.0.18/go.mod h1:KctZNQV969t1URq1a9vE5vvst9wGvAF/34zkJvL7H3c=
+github.com/iden3/driver-did-iden3 v0.0.19 h1:Ugs6WXmW2+yVhdo7l8jftOJDtjNR/dJO3VZa1ueA5qQ=
+github.com/iden3/driver-did-iden3 v0.0.19/go.mod h1:KctZNQV969t1URq1a9vE5vvst9wGvAF/34zkJvL7H3c=
 github.com/iden3/go-circuits/v2 v2.5.1 h1:YaAL3OPlfNdQuSIR4zo5mPzVg3Z7Zc7UzTGUej0QCs0=
 github.com/iden3/go-circuits/v2 v2.5.1/go.mod h1:+KRBCDOz+Oyn/1YBTODF24c7KnIDlgWA6otqkgdLWyA=
 github.com/iden3/go-iden3-auth/v2 v2.8.1 h1:weWC4HwKgHw337cCkiexX+kVx1K1Let0FT3C3RrX16Y=
