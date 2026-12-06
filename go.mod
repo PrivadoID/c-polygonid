@@ -7,7 +7,7 @@ require (
 	github.com/dgraph-io/badger/v4 v4.8.0
 	github.com/ethereum/go-ethereum v1.16.7
 	github.com/fxamacker/cbor/v2 v2.9.0
-	github.com/iden3/driver-did-iden3 v0.0.18
+	github.com/iden3/driver-did-iden3 v0.0.19
 	github.com/iden3/go-circuits/v2 v2.5.1
 	github.com/iden3/go-iden3-auth/v2 v2.8.1
 	github.com/iden3/go-iden3-core/v2 v2.4.0
