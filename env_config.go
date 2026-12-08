@@ -23,6 +23,12 @@ type EnvConfig struct {
 	StateContractAddr string
 
 	DIDResolverURL string `json:"didResolverUrl"`
+
+	// Set per inputs request (withSuppliedInputs), never from the JSON
+	// config.
+	suppliedRevocationStatuses []suppliedRevocationStatus
+	suppliedDocuments          map[string]any
+	offline                    bool
 }
 
 var globalRegistrationLock sync.Mutex
@@ -125,6 +131,18 @@ func registerDIDMethods(methodConfigs []MethodConfig) error {
 }
 
 func (cfg EnvConfig) documentLoader() ld.DocumentLoader {
+	if cfg.offline {
+		return suppliedDocumentLoader{documents: cfg.suppliedDocuments,
+			offline: true}
+	}
+	if len(cfg.suppliedDocuments) != 0 {
+		return suppliedDocumentLoader{documents: cfg.suppliedDocuments,
+			next: cfg.defaultDocumentLoader()}
+	}
+	return cfg.defaultDocumentLoader()
+}
+
+func (cfg EnvConfig) defaultDocumentLoader() ld.DocumentLoader {
 	var ipfsNode loaders.IPFSClient
 	if cfg.IPFSNodeURL != "" {
 		ipfsNode = &ipfsCli{rpcURL: cfg.IPFSNodeURL}
