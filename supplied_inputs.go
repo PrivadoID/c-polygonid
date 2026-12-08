@@ -43,13 +43,21 @@ import (
 // id, type and revocation nonce match it exactly, in place of resolving it.
 // It is validated as a resolved one is. It is not written to the cache.
 //
+// A supplied revocation status is checked only for its own consistency:
+// its state is the hash of its roots, and the nonce is not in its
+// revocation tree. That the state is the issuer's published one is the
+// caller's to check; the resolvers get it from the chain or the reverse
+// hash service.
+//
 // A supplied document is returned for its exact URL in place of loading
-// it.
+// it, on every path that loads one (the credential, the query's field path
+// and its datatype, the contexts they refer to). The W3C credentials v1
+// context is always the embedded copy.
 //
 // With "offline" set, nothing is fetched: a credential status with no
 // supplied revocation status fails with ErrCredentialStatusResolve, and a
-// document that is not supplied (or the embedded W3C credentials v1
-// context) fails to load. The document cache is not read either.
+// document that is not supplied (other than the embedded W3C credentials
+// v1 context) fails to load. The document cache is not read either.
 //
 // Without these fields, nothing changes.
 
@@ -121,9 +129,9 @@ func (cfg EnvConfig) suppliedRevocationStatus(
 	return verifiable.RevocationStatus{}, false
 }
 
-// suppliedDocumentLoader returns the supplied documents, then (offline)
-// the embedded W3C credentials v1 context and nothing else, or (online)
-// whatever next loads.
+// suppliedDocumentLoader returns the embedded W3C credentials v1 context
+// for its URL (a supplied document never replaces it), then the supplied
+// documents, then (online) whatever next loads, or (offline) nothing.
 type suppliedDocumentLoader struct {
 	documents map[string]any
 	offline   bool
@@ -133,12 +141,6 @@ type suppliedDocumentLoader struct {
 func (l suppliedDocumentLoader) LoadDocument(
 	u string) (*ld.RemoteDocument, error) {
 
-	if doc, ok := l.documents[u]; ok {
-		return &ld.RemoteDocument{DocumentURL: u, Document: doc}, nil
-	}
-	if !l.offline {
-		return l.next.LoadDocument(u)
-	}
 	if u == credentialsV1URL {
 		doc, err := ld.DocumentFromReader(
 			bytes.NewReader(credentialsV1JsonLDBytes))
@@ -146,6 +148,12 @@ func (l suppliedDocumentLoader) LoadDocument(
 			return nil, err
 		}
 		return &ld.RemoteDocument{DocumentURL: u, Document: doc}, nil
+	}
+	if doc, ok := l.documents[u]; ok {
+		return &ld.RemoteDocument{DocumentURL: u, Document: doc}, nil
+	}
+	if !l.offline {
+		return l.next.LoadDocument(u)
 	}
 	return nil, ld.NewJsonLdError(ld.LoadingDocumentFailed,
 		fmt.Sprintf("document %v is not supplied and the request is offline",

@@ -305,6 +305,25 @@ func TestSuppliedInputs(t *testing.T) {
 			"is not supplied and the request is offline")
 	})
 
+	t.Run("a supplied W3C credentials v1 context does not replace the "+
+		"embedded one", func(t *testing.T) {
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		docs := suppliedTestDocuments(t)
+		docs[credentialsV1URL] = json.RawMessage(
+			`{"@context": {"@vocab": "https://example.org/other#"}}`)
+		out, err := run(t, AtomicQueryV3InputsFromJson,
+			suppliedTestRequest(t, "atomic_query_v3_sig_inputs.json",
+				map[string]any{
+					"revocationStatuses": suppliedTestStatuses(t),
+					"documents":          docs,
+					"offline":            true,
+				}))
+		require.NoError(t, err)
+		assertEqualWithoutTimestamp(t, "atomic_query_v3_sig_output.json",
+			out.Inputs)
+	})
+
 	t.Run("a supplied status needs its id and type", func(t *testing.T) {
 		defer httpmock.MockHTTPClient(t, map[string]string{})()
 
