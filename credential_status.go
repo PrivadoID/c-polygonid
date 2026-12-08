@@ -26,6 +26,11 @@ func CredentialStatusCheck(ctx context.Context, cfg EnvConfig,
 		return CredentialStatusCheckResponse{}, err
 	}
 
+	cfg, err = cfg.withSuppliedInputs(jsonReq)
+	if err != nil {
+		return CredentialStatusCheckResponse{}, err
+	}
+
 	_, err = buildAndValidateCredentialStatus(ctx, cfg, req.CredentialStatus,
 		req.IssuerDID, req.UserDID, false)
 	if errors.Is(err, errCredentialsRevoked) {

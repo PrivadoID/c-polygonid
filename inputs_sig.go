@@ -376,10 +376,17 @@ func buildAndValidateCredentialStatus(ctx context.Context, cfg EnvConfig,
 		return circuits.MTProof{}, ErrCredentialStatusExtract{err: err}
 	}
 
-	revStatus, err := cachedResolve(ctx, cfg, issuerDID, userDID,
-		credStatus2, getResolversRegistry)
-	if err != nil {
-		return circuits.MTProof{}, ErrCredentialStatusResolve{err: err}
+	revStatus, supplied := cfg.suppliedRevocationStatus(credStatus2)
+	if !supplied {
+		if cfg.offline {
+			return circuits.MTProof{},
+				ErrCredentialStatusResolve{err: errNotSuppliedOffline}
+		}
+		revStatus, err = cachedResolve(ctx, cfg, issuerDID, userDID,
+			credStatus2, getResolversRegistry)
+		if err != nil {
+			return circuits.MTProof{}, ErrCredentialStatusResolve{err: err}
+		}
 	}
 
 	cProof, err := revStatusToCircuitsMTPProof(revStatus)
@@ -573,6 +580,10 @@ func AtomicQueryMtpV2InputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.AtomicQueryMTPV2Inputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 
 	var obj inputsRequest
 	err := json.Unmarshal(in, &obj)
@@ -738,6 +749,10 @@ func AtomicQuerySigV2InputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.AtomicQuerySigV2Inputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 
 	var obj inputsRequest
 	err := json.Unmarshal(in, &obj)
@@ -799,6 +814,10 @@ func AtomicQueryMtpV2OnChainInputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.AtomicQueryMTPV2OnChainInputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 
 	var obj onChainInputsRequest
 	err := json.Unmarshal(in, &obj)
@@ -900,6 +919,10 @@ func AtomicQuerySigV2OnChainInputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.AtomicQuerySigV2OnChainInputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 
 	var obj onChainInputsRequest
 	err := json.Unmarshal(in, &obj)
@@ -990,6 +1013,10 @@ func atomicQueryV3OnChainInputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.AtomicQueryV3OnChainInputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 	inpMarsh.IsBJJAuthEnabled = 1
 
 	var obj v3OnChainInputsRequest
@@ -1111,6 +1138,10 @@ func atomicQueryV3InputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.AtomicQueryV3Inputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 
 	var obj v3InputsRequest
 	err := json.Unmarshal(in, &obj)
@@ -1254,6 +1285,10 @@ func LinkedMultiQueryInputsFromJson(ctx context.Context, cfg EnvConfig,
 
 	var out AtomicQueryInputsResponse
 	var inpMarsh circuits.LinkedMultiQueryInputs
+	cfg, errSupplied := cfg.withSuppliedInputs(in)
+	if errSupplied != nil {
+		return out, errSupplied
+	}
 
 	var obj linkedMultiQueryInputsRequest
 	err := json.Unmarshal(in, &obj)
@@ -1346,8 +1381,8 @@ func buildQueryPath(_ context.Context, contextURL string, contextType string,
 	if err != nil {
 		return merklize.Path{}, err
 	}
-	path, err = merklize.NewFieldPathFromContext(schemaBytes, contextType,
-		field)
+	path, err = merklize.Options{DocumentLoader: documentLoader}.
+		FieldPathFromContext(schemaBytes, contextType, field)
 	if err != nil {
 		return
 	}
@@ -2473,6 +2508,11 @@ func PreCacheVC(ctx context.Context, cfg EnvConfig, in []byte) error {
 		return err
 	}
 
+	cfg, err = cfg.withSuppliedInputs(in)
+	if err != nil {
+		return err
+	}
+
 	_, err = merklizeCred(ctx, w3cCred, cfg.documentLoader(), false,
 		cfg.CacheDir)
 	return err
@@ -2772,6 +2812,11 @@ func W3CCredentialToCoreClaim(ctx context.Context, cfg EnvConfig, in []byte) (Co
 	if req.W3CCredential == nil {
 		return CoreClaimResponse{},
 			errors.New("w3cCredential is not set in the request")
+	}
+
+	cfg, err = cfg.withSuppliedInputs(in)
+	if err != nil {
+		return CoreClaimResponse{}, err
 	}
 
 	if req.CoreClaimOptions == nil {
