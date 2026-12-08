@@ -17,6 +17,8 @@ const (
 		"claim-schema-vocab/main/schemas/json-ld/kyc-v3.json-ld"
 	suppliedTestCredV2URL = "https://raw.githubusercontent.com/iden3/" +
 		"claim-schema-vocab/main/schemas/json-ld/iden3credential-v2.json-ld"
+	suppliedTestKycV3InnerURL = "https://example.org/supplied-test/" +
+		"kyc-v3-inner.json-ld"
 	suppliedTestStatusURL = "http://localhost:8001/api/v1/identities/" +
 		"did%3Aiden3%3Apolygon%3Amumbai%3AwuQT8NtFq736wsJahUuZpbA8otTzjKGyKj4i4yWtU" +
 		"/claims/revocation/status/"
@@ -258,6 +260,51 @@ func TestSuppliedInputs(t *testing.T) {
 			require.True(t, errors.As(err, &treeErr), "%v", err)
 		})
 
+	// A supplied context that refers to another context: that one is
+	// loaded through the supplied documents too, on every path (the
+	// credential, the query's field path, its datatype).
+	nestedDocuments := func(t testing.TB, inner bool) map[string]json.RawMessage {
+		docs := suppliedTestDocuments(t)
+		docs[suppliedTestKycV3URL] = json.RawMessage(
+			`{"@context": ["` + suppliedTestKycV3InnerURL + `"]}`)
+		if inner {
+			docs[suppliedTestKycV3InnerURL] = suppliedTestFile(t,
+				"httpresp_kyc-v3.json-ld")
+		}
+		return docs
+	}
+
+	t.Run("offline, a supplied context referring to another supplied one: "+
+		"the same inputs, and no HTTP request", func(t *testing.T) {
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		out, err := run(t, AtomicQueryV3InputsFromJson,
+			suppliedTestRequest(t, "atomic_query_v3_sig_inputs.json",
+				map[string]any{
+					"revocationStatuses": suppliedTestStatuses(t),
+					"documents":          nestedDocuments(t, true),
+					"offline":            true,
+				}))
+		require.NoError(t, err)
+		assertEqualWithoutTimestamp(t, "atomic_query_v3_sig_output.json",
+			out.Inputs)
+	})
+
+	t.Run("offline, a supplied context referring to one not supplied: an "+
+		"error, and no HTTP request", func(t *testing.T) {
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		_, err := run(t, AtomicQueryV3InputsFromJson,
+			suppliedTestRequest(t, "atomic_query_v3_sig_inputs.json",
+				map[string]any{
+					"revocationStatuses": suppliedTestStatuses(t),
+					"documents":          nestedDocuments(t, false),
+					"offline":            true,
+				}))
+		require.ErrorContains(t, err,
+			"is not supplied and the request is offline")
+	})
+
 	t.Run("a supplied status needs its id and type", func(t *testing.T) {
 		defer httpmock.MockHTTPClient(t, map[string]string{})()
 
@@ -270,5 +317,137 @@ func TestSuppliedInputs(t *testing.T) {
 					"offline":            true,
 				}))
 		require.ErrorContains(t, err, "credential status id and type are required")
+	})
+}
+
+// The other functions that read the supplied fields:
+// CredentialStatusCheck, W3CCredentialToCoreClaim and PreCacheVC.
+func TestSuppliedInputsOtherFunctions(t *testing.T) {
+	mockBadgerLog(t)
+	ctx := context.Background()
+
+	with := func(t testing.TB, in []byte, extra map[string]any) []byte {
+		var obj map[string]any
+		require.NoError(t, json.Unmarshal(in, &obj))
+		for k, v := range extra {
+			obj[k] = v
+		}
+		b, err := json.Marshal(obj)
+		require.NoError(t, err)
+		return b
+	}
+
+	t.Run("CredentialStatusCheck offline, the status supplied: valid, "+
+		"and no HTTP request", func(t *testing.T) {
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		resp, err := CredentialStatusCheck(ctx, EnvConfig{},
+			with(t, readJsonFile(t, "credential_status_request.json"),
+				map[string]any{
+					"revocationStatuses": suppliedTestStatuses(t)[1:],
+					"offline":            true,
+				}))
+		require.NoError(t, err)
+		require.True(t, resp.Valid)
+	})
+
+	t.Run("CredentialStatusCheck offline, the status not supplied: an "+
+		"error, and no HTTP request", func(t *testing.T) {
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		_, err := CredentialStatusCheck(ctx, EnvConfig{},
+			with(t, readJsonFile(t, "credential_status_request.json"),
+				map[string]any{"offline": true}))
+		require.ErrorIs(t, err, errNotSuppliedOffline)
+	})
+
+	coreClaimRequest := func(t testing.TB) []byte {
+		var obj struct {
+			VerifiableCredentials json.RawMessage `json:"verifiableCredentials"`
+		}
+		require.NoError(t, json.Unmarshal(
+			readFixtureFile("atomic_query_v3_sig_inputs.json"), &obj))
+		b, err := json.Marshal(map[string]any{
+			"w3cCredential": obj.VerifiableCredentials,
+		})
+		require.NoError(t, err)
+		return b
+	}
+
+	t.Run("W3CCredentialToCoreClaim offline with the documents: the "+
+		"claim it builds online, and no HTTP request", func(t *testing.T) {
+		online := func() CoreClaimResponse {
+			defer httpmock.MockHTTPClient(t, map[string]string{
+				suppliedTestKycV3URL:  "testdata/httpresp_kyc-v3.json-ld",
+				suppliedTestCredV2URL: "testdata/httpresp_iden3credential_v2.json",
+			}, httpmock.IgnoreUntouchedURLs())()
+			resp, err := W3CCredentialToCoreClaim(ctx,
+				cfgWithCacheDir(t, EnvConfig{}), coreClaimRequest(t))
+			require.NoError(t, err)
+			return resp
+		}()
+
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+		resp, err := W3CCredentialToCoreClaim(ctx,
+			cfgWithCacheDir(t, EnvConfig{}),
+			with(t, coreClaimRequest(t), map[string]any{
+				"documents": suppliedTestDocuments(t),
+				"offline":   true,
+			}))
+		require.NoError(t, err)
+		require.Equal(t, online, resp)
+	})
+
+	t.Run("W3CCredentialToCoreClaim offline, a document not supplied: an "+
+		"error, and no HTTP request", func(t *testing.T) {
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		docs := suppliedTestDocuments(t)
+		delete(docs, suppliedTestKycV3URL)
+		_, err := W3CCredentialToCoreClaim(ctx,
+			cfgWithCacheDir(t, EnvConfig{}),
+			with(t, coreClaimRequest(t), map[string]any{
+				"documents": docs,
+				"offline":   true,
+			}))
+		require.ErrorContains(t, err,
+			"is not supplied and the request is offline")
+	})
+
+	t.Run("PreCacheVC offline with the documents: the same merklized "+
+		"root, and no HTTP request", func(t *testing.T) {
+		flushCacheDB(t)
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		in := readFixtureFile("atomic_query_mtp_v2_inputs.json")
+		cfg := EnvConfig{}
+		err := PreCacheVC(ctx, cfg, with(t, in, map[string]any{
+			"documents": suppliedTestDocuments(t),
+			"offline":   true,
+		}))
+		require.NoError(t, err)
+
+		db := getTestCacheDB(t)
+		mz, _, err := getMzCache(ctx, db, vcCredChecksum(in),
+			cfg.documentLoader())
+		require.NoError(t, err)
+		require.Equal(t,
+			"3785566424189219886048259268949130722637888661451289758794190101230031697297",
+			mz.Root().BigInt().String())
+		require.NoError(t, db.DropAll())
+	})
+
+	t.Run("PreCacheVC offline, a document not supplied: an error, and no "+
+		"HTTP request", func(t *testing.T) {
+		flushCacheDB(t)
+		defer httpmock.MockHTTPClient(t, map[string]string{})()
+
+		docs := suppliedTestDocuments(t)
+		delete(docs, suppliedTestCredV2URL)
+		err := PreCacheVC(ctx, EnvConfig{}, with(t,
+			readFixtureFile("atomic_query_mtp_v2_inputs.json"),
+			map[string]any{"documents": docs, "offline": true}))
+		require.ErrorContains(t, err,
+			"is not supplied and the request is offline")
 	})
 }

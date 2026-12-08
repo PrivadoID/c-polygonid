@@ -1381,8 +1381,8 @@ func buildQueryPath(_ context.Context, contextURL string, contextType string,
 	if err != nil {
 		return merklize.Path{}, err
 	}
-	path, err = merklize.NewFieldPathFromContext(schemaBytes, contextType,
-		field)
+	path, err = merklize.Options{DocumentLoader: documentLoader}.
+		FieldPathFromContext(schemaBytes, contextType, field)
 	if err != nil {
 		return
 	}
@@ -2508,6 +2508,11 @@ func PreCacheVC(ctx context.Context, cfg EnvConfig, in []byte) error {
 		return err
 	}
 
+	cfg, err = cfg.withSuppliedInputs(in)
+	if err != nil {
+		return err
+	}
+
 	_, err = merklizeCred(ctx, w3cCred, cfg.documentLoader(), false,
 		cfg.CacheDir)
 	return err
@@ -2807,6 +2812,11 @@ func W3CCredentialToCoreClaim(ctx context.Context, cfg EnvConfig, in []byte) (Co
 	if req.W3CCredential == nil {
 		return CoreClaimResponse{},
 			errors.New("w3cCredential is not set in the request")
+	}
+
+	cfg, err = cfg.withSuppliedInputs(in)
+	if err != nil {
+		return CoreClaimResponse{}, err
 	}
 
 	if req.CoreClaimOptions == nil {

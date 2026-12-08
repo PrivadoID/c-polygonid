@@ -10,9 +10,21 @@ import (
 	"github.com/piprate/json-gold/ld"
 )
 
-// Inputs requests may carry what the library would otherwise fetch, for
-// callers that resolve revocation status and load JSON-LD documents
-// themselves (an offline wallet, say):
+// Requests may carry what the library would otherwise fetch, for callers
+// that resolve revocation status and load JSON-LD documents themselves (an
+// offline wallet, say). These functions read the fields below:
+//
+//   - the atomic query inputs: AtomicQueryMtpV2InputsFromJson,
+//     AtomicQuerySigV2InputsFromJson, their OnChain variants,
+//     AtomicQueryV3InputsFromJson, AtomicQueryV3OnChainInputsFromJson,
+//     LinkedMultiQueryInputsFromJson, and GenericInputsFromJson for the
+//     circuits it routes to them;
+//   - CredentialStatusCheck (the revocation statuses and the offline flag);
+//   - W3CCredentialToCoreClaim and PreCacheVC (the documents and the
+//     offline flag).
+//
+// Every other function ignores them:
+//
 //
 //	{
 //	  ...,
